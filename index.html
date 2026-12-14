@@ -188,8 +188,8 @@
   </header>
 
   <main>
-    <!-- PANTALLA DE AUTENTICACIÓN PREVIA -->
-    <section id="login-card" class="card" aria-labelledby="login-title">
+    <!-- PANTALLA DE AUTENTICACIÓN PREVIA (OCULTA HASTA VERIFICAR SI EXISTE SESIÓN) -->
+    <section id="login-card" class="card hidden" aria-labelledby="login-title">
       <h2 id="login-title">Verificación Institucional</h2>
       <p id="login-subtitle">Ingresá tu correo habilitado del área para recibir un código único de 6 dígitos.</p>
 
@@ -265,9 +265,12 @@
       });
     }
 
-    // Verificación silenciosa contra Supabase al recargar si ya había sesión iniciada
+    // Verificación silenciosa contra Supabase al recargar sin parpadeo del login
     async function verifyExistingSession() {
-      if (sessionStorage.getItem('ae_has_session') !== '1') return;
+      if (sessionStorage.getItem('ae_has_session') !== '1') {
+        loginCard.classList.remove('hidden');
+        return;
+      }
       try {
         const res = await fetch(AUTH_WEBHOOK_URL, {
           method: 'POST',
@@ -279,9 +282,10 @@
           launchAuthenticatedChat(data.nombre, data.area);
         } else {
           sessionStorage.removeItem('ae_has_session');
+          loginCard.classList.remove('hidden');
         }
       } catch {
-        // Permanece en pantalla de login
+        loginCard.classList.remove('hidden');
       }
     }
 
