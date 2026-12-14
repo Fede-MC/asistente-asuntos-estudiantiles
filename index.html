@@ -17,11 +17,20 @@
       --border: #cbd5e1;
       --danger: #b91c1c;
       --success: #15803d;
-      --chat--color-primary: #1d4ed8;
-      --chat--color-primary-shade-50: #1e40af;
-      --chat--color-secondary: #0f172a;
+      --chat--color-primary: #0f172a;
+      --chat--color-primary-shade-50: #1e293b;
+      --chat--color-primary-shade-100: #334155;
+      --chat--color-secondary: #1d4ed8;
+      --chat--header--background: #0f172a;
+      --chat--header--color: #ffffff;
+      --chat--message--bot--background: #f8fafc;
+      --chat--message--bot--color: #0f172a;
+      --chat--message--user--background: #0f172a;
+      --chat--message--user--color: #ffffff;
     }
+
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+
     body {
       margin: 0;
       background: var(--bg);
@@ -30,6 +39,7 @@
       display: flex;
       flex-direction: column;
     }
+
     header {
       background: var(--primary);
       color: #fff;
@@ -38,23 +48,26 @@
       justify-content: space-between;
       align-items: center;
       gap: 1rem;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     }
     header h1 { font-size: 1.05rem; margin: 0; font-weight: 600; }
     .header-actions { display: flex; align-items: center; gap: 0.75rem; }
     .badge {
       font-size: 0.78rem;
-      background: rgba(255,255,255,0.14);
+      background: rgba(255, 255, 255, 0.14);
       padding: 0.35rem 0.75rem;
       border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
     }
     .logout-btn {
       width: auto;
-      padding: 0.35rem 0.75rem;
+      padding: 0.38rem 0.8rem;
       font-size: 0.78rem;
       background: #dc2626;
       border-radius: 6px;
     }
     .logout-btn:hover { background: #b91c1c; }
+
     main {
       flex: 1;
       display: flex;
@@ -62,6 +75,7 @@
       justify-content: center;
       padding: 1.5rem;
     }
+
     .card {
       background: var(--surface);
       width: 100%;
@@ -84,6 +98,7 @@
     }
     input:focus { outline: 2px solid var(--accent); border-color: transparent; }
     input.otp-input { letter-spacing: 0.35em; text-align: center; font-weight: 700; font-size: 1.25rem; }
+
     button {
       width: 100%;
       padding: 0.8rem;
@@ -104,6 +119,7 @@
       font-size: 0.85rem;
       text-decoration: underline;
     }
+
     .status {
       margin-top: 1rem;
       font-size: 0.88rem;
@@ -113,18 +129,52 @@
     }
     .status.error { display: block; background: #fef2f2; color: var(--danger); border: 1px solid #fecaca; }
     .status.ok { display: block; background: #f0fdf4; color: var(--success); border: 1px solid #bbf7d0; }
+
+    /* Contenedor del Chat embebido a ancho y alto completo */
     #chat-wrapper {
       display: none;
       width: 100%;
-      max-width: 960px;
+      max-width: 880px;
       height: calc(100vh - 105px);
+      min-height: 540px;
       background: var(--surface);
-      border-radius: 12px;
+      border-radius: 14px;
       border: 1px solid var(--border);
       overflow: hidden;
       box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08);
     }
-    #n8n-chat { width: 100%; height: 100%; }
+    #n8n-chat {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+    #n8n-chat .chat-layout {
+      width: 100% !important;
+      height: 100% !important;
+    }
+    #n8n-chat .chat-header {
+      width: 100% !important;
+      padding: 1.1rem 1.5rem !important;
+      text-align: left !important;
+    }
+    #n8n-chat .chat-header h1 {
+      font-size: 1.15rem !important;
+      margin-bottom: 0.2rem !important;
+    }
+    #n8n-chat .chat-body {
+      width: 100% !important;
+      padding: 1.25rem 1.5rem !important;
+    }
+    #n8n-chat .chat-footer,
+    #n8n-chat .chat-inputs {
+      width: 100% !important;
+      border-top: 1px solid var(--border) !important;
+    }
+    #n8n-chat .chat-inputs textarea {
+      width: 100% !important;
+      padding: 0.9rem 1rem !important;
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -168,7 +218,6 @@
   <script type="module">
     import { createChat } from 'https://cdn.jsdelivr.net/npm/@n8n/chat/dist/chat.bundle.es.js';
 
-    // PEGAR AQUÍ TUS DOS URLS DE PRODUCCIÓN DE N8N CLOUD (CON EL WORKFLOW EN ESTADO "PUBLISHED")
     const AUTH_WEBHOOK_URL = 'https://federicomc.app.n8n.cloud/webhook/auth-otp';
     const CHAT_WEBHOOK_URL = 'https://federicomc.app.n8n.cloud/webhook/459034c8-a7e4-4f6b-885d-44816fd91521/chat';
 
@@ -191,6 +240,7 @@
     }
 
     function launchAuthenticatedChat(nombre, area) {
+      sessionStorage.setItem('ae_has_session', '1');
       loginCard.classList.add('hidden');
       chatWrapper.style.display = 'block';
       btnLogout.classList.remove('hidden');
@@ -215,8 +265,9 @@
       });
     }
 
-    // Verificación silenciosa contra Supabase al cargar la página
+    // Verificación silenciosa contra Supabase al recargar si ya había sesión iniciada
     async function verifyExistingSession() {
+      if (sessionStorage.getItem('ae_has_session') !== '1') return;
       try {
         const res = await fetch(AUTH_WEBHOOK_URL, {
           method: 'POST',
@@ -226,6 +277,8 @@
         const data = await res.json();
         if (data.ok) {
           launchAuthenticatedChat(data.nombre, data.area);
+        } else {
+          sessionStorage.removeItem('ae_has_session');
         }
       } catch {
         // Permanece en pantalla de login
@@ -296,6 +349,7 @@
 
     btnLogout.addEventListener('click', () => {
       sessionStorage.removeItem('ae_session_id');
+      sessionStorage.removeItem('ae_has_session');
       location.reload();
     });
   </script>
