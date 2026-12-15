@@ -94,6 +94,37 @@ Se eligió una arquitectura en la **nube** con **`gpt-4o-mini`** (razonamiento y
 * **Privacidad y clasificación de datos:** La base de conocimiento indexa exclusivamente **procedimientos operativos internos y normativa general del área**, sin almacenar datos personales sensibles de estudiantes (DNI, calificaciones ni legajos).
 * **Disponibilidad y latencia:** Permite operar 24/7 desde cualquier navegador web con un tiempo promedio de 7,41 segundos (Captura `10`) sin depender de que una computadora local de oficina permanezca encendida.
 
+### 4.1 Requisitos, Parámetros del RAG y Guía de Reconstrucción
+
+Para poder importar [`workflow-agente-rag.json`](./workflow-agente-rag.json) en una instancia propia de n8n y reconstruir el entorno completo sin depender de credenciales privadas, se detallan las dependencias, esquemas de base de datos y pasos de puesta en marcha:
+
+#### A. Entorno y credenciales requeridas (solo configuración de servicios, sin secretos expuestos)
+* **Entorno n8n:** `n8n Cloud` o instancia self-hosted v1.70+ utilizando exclusivamente nodos nativos oficiales (`@n8n/n8n-nodes-langchain`, `Supabase`, `Google Docs`, `Gmail`, `Webhook`, `If`, `Switch`, `Set`). No requiere paquetes comunitarios externos.
+* **Credenciales a vincular en n8n:**
+  1. **OpenAI API:** habilitada para `gpt-4o-mini` (razonamiento del agente) y `text-embedding-3-small` (ingesta y búsqueda vectorial).
+  2. **Supabase API / Postgres:** conectada al proyecto PostgreSQL con la extensión `pgvector` habilitada.
+  3. **Google Docs OAuth2:** permiso de lectura (`drive.readonly` / `documents.readonly`) sobre el documento normativo institucional del Bloque `01`.
+  4. **Gmail OAuth2:** permiso de envío (`gmail.send`) desde la casilla institucional para remitir los códigos OTP de 6 dígitos en el Bloque `02A`.
+
+#### B. Parámetros técnicos del pipeline RAG
+* **Documento fuente:** Manual interno de procedimientos operativos vigentes (*SOPs*) del Área de Asuntos Estudiantiles almacenado en Google Docs (ingestado de forma desacoplada mediante el Bloque `01` únicamente al crear o actualizar normativa).
+* **Fragmentación (*Chunking*):** `Recursive Character Text Splitter` configurado con fragmentos de **500 caracteres** (`Chunk Size: 500`) y **50 caracteres de solapamiento** (`Chunk Overlap: 50`) para preservar íntegros los requisitos y plazos de cada trámite.
+* **Embeddings y Recuperación:** Modelo `text-embedding-3-small` (1.536 dimensiones) persistido en la tabla `documents` de Supabase (`pgvector`), recuperando los **4 fragmentos más relevantes (`Limit: 4` / *top-k = 4*)** con metadatos incluidos (`Include Metadata: true`) a través de `Supabase Vector Store1`.
+
+#### C. Esquema de tablas a crear en Supabase (`schema: public`)
+1. **`documents` (Vector Store):** `id` (`bigserial`), `content` (`text`), `metadata` (`jsonb`), `embedding` (`vector(1536)`) + función RPC `match_documents`.
+2. **`usuarios_autorizados`:** `id` (`int8`), `email` (`text`, único), `nombre` (`text`), `activo` (`bool`).
+3. **`sesiones_activas`:** `id` (`int8`), `email` (`text`), `otp_code` (`text`), `otp_expires_at` (`timestamptz`), `session_token` (`text`), `session_expires_at` (`timestamptz`).
+4. **`calendario_vigencia`:** `id` (`int8`), `periodo` (`text`), `fecha_inicio` (`date`), `fecha_fin` (`date`), `activo` (`bool`).
+5. **`log_auditoria`:** `id` (`int8`), `fecha` (`date`), `agente` (`text`), `tramite` (`text`), `estado` (`text`), `latencia_ms` (`int4`), `created_at` (`timestamptz`).
+
+#### D. Pasos para reconstruir y ejecutar una prueba controlada
+1. **Preparar Supabase:** Crear las 5 tablas anteriores, insertar al menos un usuario habilitado en `usuarios_autorizados` (`activo = true`) y cargar un rango de fechas vigente (`fecha_inicio <= hoy <= fecha_fin`) en `calendario_vigencia`.
+2. **Importar el Workflow en n8n:** Crear un flujo nuevo, importar [`workflow-agente-rag.json`](./workflow-agente-rag.json), reasignar las 4 credenciales en los nodos correspondientes y activar el flujo con **Publish**.
+3. **Indexar la base documental (Ingesta):** Seleccionar el documento de procedimientos en el nodo `Get a document` (Bloque `01`) y ejecutar manualmente el disparador `When clicking 'Execute workflow'` una sola vez para poblar `documents`.
+4. **Conectar el portal web (`index.html`):** Actualizar las dos constantes de endpoint en `index.html` (`AUTH_WEBHOOK_URL` y `CHAT_WEBHOOK_URL`) con las URLs de producción generadas por los nodos `Webhook Auth` y `When chat message received`.
+5. **Validar funcionamiento:** Abrir `index.html`, ingresar el correo autorizado, verificar la recepción del código OTP de 6 dígitos en Gmail, validar el código y consultar *"Preparación de aulas para exámenes finales"* para confirmar la guía paso a paso y el registro automático en `log_auditoria`.
+
 ---
 
 ## 5. Manejo de errores, validaciones y casos límite
@@ -166,28 +197,46 @@ Hola, acá tenés la guía operativa para tu consulta:
 
 - Refinamiento del System Prompt con desambiguación explícita y derivación controlada: Frente a las primeras versiones donde el agente respondía de manera uniforme ante cualquier solicitud no resuelta, el System Prompt definitivo incorpora una separación clara entre consultas ambiguas o incompletas —solicitando al usuario que precise a qué trámite vigente se refiere antes de desplegar una guía— y trámites fuera de alcance no documentados —aplicando una política estricta anti-alucinación que prohíbe adaptar pasos de otros procedimientos y deriva la consulta mediante una frase exacta hacia la coordinación del área—
 
-## 8. Evidencias de ejecución y pruebas funcionales (12 Capturas de pantalla en la carpeta "capturas")
+## 8. Evidencias de ejecución y pruebas funcionales (12 Capturas)
 
-1. Arquitectura completa del workflow publicado en n8n (5 bloques)
+Todas las evidencias corresponden a **ejecuciones reales verificadas en producción** (`n8n Cloud` + `Supabase` + `Gmail` + `GitHub Pages`), sin datos simulados ni nodos fijados (*pinned data*):
 
-2. Configuración del AI Agent y System Prompt estructurado
+1. **Arquitectura completa del workflow publicado en n8n (5 bloques):**
+   ![Canvas completo](./capturas/01-canvas-completo.png)
+2. **Configuración del AI Agent y System Prompt estructurado:**
+   ![System Prompt](./capturas/02-agent-system-prompt.png)
+3. **Control de acceso — Bloqueo de correo institucional no autorizado:**
+   ![Bloqueo no autorizado](./capturas/03-bloqueo-no-autorizado.png)
+4. **Autenticación 2FA — Solicitud de código OTP de 6 dígitos en el portal:**
+   ![Solicitud código portal](./capturas/04-solicitud-codigo-portal.png)
+5. **Autenticación 2FA — Recepción del código de verificación vía Gmail:**
+   ![Login OTP Gmail](./capturas/05-login-otp-gmail.png)
+6. **Validación de código OTP y apertura de sesión institucional en el asistente:**
+   ![Validación código y sesión iniciada](./capturas/06-validacion-codigo-sesion-iniciada.png)
+7. **Consulta operativa exitosa resuelta con contexto RAG:**
+   ![Consulta RAG exitosa](./capturas/07-consulta-rag-exitosa.png)
+8. **Desambiguación autónoma — Solicitud de aclaración ante consulta ambigua:**
+   ![Consulta ambigua](./capturas/08-consulta-ambigua-aclaracion.png)
+9. **Prueba de regresión — Derivación controlada a coordinación ante consulta fuera de alcance:**
+   ![Fuera de alcance](./capturas/09-fuera-de-alcance-regresion.png)
+10. **Detalle de ejecución en n8n (métricas reales de tiempo/tokens) y salida generada:**
+    ![Ejecución Retriever](./capturas/10-ejecucion-n8n-retriever.png)
+11. **Trazabilidad persistente y medición de latencia en Supabase (`log_auditoria`):**
+    ![Auditoría Supabase](./capturas/11-auditoria-latencia-supabase.png)
+12. **Control temporal dinámico — Bloqueo determinista por consulta fuera de fecha calendario:**
+    ![Fuera de plazo calendario](./capturas/12-fuera-de-plazo-calendario.png)
 
-3. Control de acceso — Bloqueo de correo institucional no autorizado
+---
 
-4. Autenticación 2FA — Solicitud de código OTP de 6 dígitos en el portal
+## 9. Estado de implementación, límites actuales y próxima iteración
 
-5. Autenticación 2FA — Recepción del código de verificación vía Gmail
-
-6. Validación de código OTP y apertura de sesión institucional en el asistente
-
-7. Consulta operativa exitosa resuelta con contexto RAG
-
-8. Desambiguación autónoma — Solicitud de aclaración ante consulta ambigua
-
-9. Prueba de regresión — Derivación controlada a coordinación ante consulta fuera de alcance
-
-10. Detalle de ejecución en n8n (métricas reales de tiempo/tokens) y salida generada
-
-11. Trazabilidad persistente y medición de latencia en Supabase (log_auditoria)
-
-12. Control temporal dinámico — Bloqueo determinista por consulta fuera de fecha calendario
+* **Componentes ejecutados y verificados en producción:**
+  * Ingesta documental desacoplada desde Google Docs hacia Supabase `pgvector` (`Bloque 01`).
+  * Portal web institucional (`index.html`) con verificación en dos pasos mediante OTP por Gmail y sesión persistente con Token Opaco TTL 24 h (`Bloques 02A y 02B`).
+  * Control determinista de vigencia contra tabla editable `calendario_vigencia` (`Bloque 03`).
+  * Agente RAG con desambiguación, fallback estricto anti-alucinación y auditoría determinista post-agente con tolerancia a fallos `On Error: Continue` (`Bloque 04`).
+* **Límites del alcance actual:**
+  * El sistema brinda asistencia normativa e instructiva al equipo interno; no ejecuta escrituras directas sobre el sistema de gestión académica (SIU Guaraní) ni gestiona trámites con datos personales nominados de estudiantes.
+  * Ante trámites no documentados o consultas fuera de calendario, la derivación a coordinación es informativa (el usuario realiza el escalado por el canal interno habitual).
+* **Próxima iteración planificada:**
+  * Incorporar creación automática de tickets de derivación en una tabla `derivaciones_pendientes` con notificación por correo a coordinación cuando el agente detecte un trámite fuera de alcance, y habilitar un canal complementario de consulta rápida vía WhatsApp Business API reutilizando la misma base vectorial y tabla de sesiones.
