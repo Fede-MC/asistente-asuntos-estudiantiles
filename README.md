@@ -1,4 +1,4 @@
-# Asistente Operativo Inteligente con RAG, Autenticación 2FA y Auditoría Persistente
+# Asistente operativo inteligente con RAG, autenticación 2FA y auditoría persistente
 
 Sistema de automatización integral desarrollado con **n8n** (plataforma de automatización de flujos de trabajo), **OpenAI (`gpt-4o-mini` + `text-embedding-3-small`)**, **Supabase** (base de datos PostgreSQL con búsqueda vectorial `pgvector`) y un **Portal Web Institucional (`index.html`)** desplegado en GitHub Pages. Asiste al equipo del **Área de Asuntos Estudiantiles** (Instituto Dr. Mariano Moreno) en la consulta estandarizada y trazable de procedimientos normativos vigentes.
 
